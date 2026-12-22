@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -30,27 +31,49 @@ func init() {
 }
 
 func main() {
-	fmt.Printf("Starting nano server...\nServing directory: %s\n", dir)
-	if crtFile != "" && keyFile != "" {
-		fmt.Printf("Using certificate: %s\nUsing private key: %s\n", crtFile, keyFile)
-	} else {
-		fmt.Println("No certificate and/or key provided!")
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
+		os.Exit(1)
 	}
-	srv := &http.Server{
+}
+
+func run() error {
+	if err := checkConfig(); err != nil {
+		return err
+	}
+	fmt.Printf("Starting nano server...\nServing directory: %s\n", dir)
+	srv := newServer()
+	if crtFile != "" {
+		fmt.Printf("Using certificate: %s\nUsing private key: %s\n", crtFile, keyFile)
+		fmt.Printf("Starting HTTPS server on port %s... Kill with [Ctrl]-[C]!\n", port)
+		return srv.ListenAndServeTLS(crtFile, keyFile)
+	}
+	fmt.Println("No certificate and key provided!")
+	fmt.Printf("Starting HTTP server on port %s... Kill with [Ctrl]-[C]!\n", port)
+	return srv.ListenAndServe()
+}
+
+// checkConfig reports flag values the server can't sensibly start with.
+func checkConfig() error {
+	if (crtFile == "") != (keyFile == "") {
+		return errors.New("HTTPS needs both a certificate (-c) and a private key (-k)")
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("can't serve directory: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("can't serve %q: not a directory", dir)
+	}
+	return nil
+}
+
+func newServer() *http.Server {
+	return &http.Server{
 		Addr:              port,
 		Handler:           &requestLogger{http.FileServer(http.Dir(dir))},
 		ReadHeaderTimeout: 10 * time.Second,
-	}
-	if crtFile != "" && keyFile != "" {
-		fmt.Printf("Starting HTTPS server on port %s... Kill with [Ctrl]-[C]!\n", port)
-		if err := srv.ListenAndServeTLS(crtFile, keyFile); err != nil {
-			fmt.Printf("Error: %s\n", err)
-		}
-	} else {
-		fmt.Printf("Starting HTTP server on port %s... Kill with [Ctrl]-[C]!\n", port)
-		if err := srv.ListenAndServe(); err != nil {
-			fmt.Printf("Error: %s\n", err)
-		}
+		IdleTimeout:       2 * time.Minute,
 	}
 }
 
@@ -59,7 +82,7 @@ type requestLogger struct {
 }
 
 func (l *requestLogger) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	fmt.Printf("\"%s\" --> \"%s\" started\n", r.RemoteAddr, r.URL.Path)
+	fmt.Printf("%q --> %q started\n", r.RemoteAddr, r.URL.Path)
 	l.h.ServeHTTP(w, r)
-	fmt.Printf("\"%s\" --> \"%s\" finished\n", r.RemoteAddr, r.URL.Path)
+	fmt.Printf("%q --> %q finished\n", r.RemoteAddr, r.URL.Path)
 }

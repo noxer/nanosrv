@@ -31,7 +31,10 @@ nanosrv -d ./public -p :8443 -c cert.pem -k key.pem
 | `-c` | | TLS certificate file |
 | `-k` | | TLS private key file |
 
-HTTPS is enabled only when both `-c` and `-k` are set.
+HTTPS is enabled when both `-c` and `-k` are set. Setting only one of them is an error.
+
+> [!WARNING]
+> nanosrv serves every file in the directory, including hidden ones such as `.env` and `.git`, and listens on all network interfaces by default. Use `-p 127.0.0.1:8888` to accept only local connections.
 
 ## License
 
